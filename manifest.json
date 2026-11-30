@@ -4,7 +4,7 @@
   "start_url": "/Dazzle/",
   "scope": "/Dazzle/",
   "display": "standalone",
-  "background_color": "#FFFF00",
+  "background_color": "#FFFFFF",
   "theme_color": "#FFFF00",
   "icons": [
     {"src": "icon-192.png", "sizes": "192x192", "type": "image/png"},
