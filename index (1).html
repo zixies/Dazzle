@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Community Board</title>
+<style>
+:root{color-scheme:dark}
+body{font:16px/1.5 system-ui,sans-serif;max-width:600px;margin:auto;padding:16px 16px 96px;color:#eee;min-height:100vh;box-sizing:border-box;
+background:radial-gradient(circle at 15% 10%,#5a5f7a 0,transparent 35%),radial-gradient(circle at 90% 60%,#4d6a6c 0,transparent 35%),#232427 fixed}
+input,textarea,button{font:inherit;color:#eee;padding:10px 14px;border-radius:12px;border:1px solid #ffffff2e;background:#ffffff14;box-sizing:border-box}
+input,textarea{width:100%;margin-bottom:8px}
+button{cursor:pointer;background:#ffffff24}
+:focus-visible{outline:2px solid #aab4ff}
+article,nav{background:#ffffff12;border:1px solid #ffffff26;backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);box-shadow:0 8px 32px #0005}
+article{border-radius:18px;padding:14px;margin-top:14px}
+p{margin:4px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+small{color:#b8bac4}
+.reply{border-left:3px solid #ffffff40;padding-left:10px;margin:8px 0}
+nav{position:fixed;left:50%;transform:translateX(-50%);bottom:12px;display:flex;gap:8px;padding:8px;border-radius:18px;white-space:nowrap}
+[hidden]{display:none!important}
+kbd{font-size:12px;opacity:.7}
+</style>
+</head>
+<body>
+<h1>Community Board</h1>
+<button id="login">Sign in with Google</button>
+<div id="app" hidden>
+<p><span id="me"></span></p>
+<textarea id="msg" maxlength="500" rows="3" placeholder="Share something…"></textarea>
+<button id="send">Post</button>
+<p id="status"></p>
+<div id="feed"></div>
+<nav><button id="kNew">New <kbd>N</kbd></button><button id="kSend">Send <kbd>Ctrl+↵</kbd></button><button id="kTop">Top <kbd>T</kbd></button></nav>
+<nav><button id="write">✏️ Write (N)</button><button id="top">⬆️ Top (T)</button><button id="logout">🚪 Sign out</button></nav>
+</div>
+<script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
+import {getAuth,GoogleAuthProvider,signInWithPopup,signOut,onAuthStateChanged} from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
+import {getFirestore,collection,addDoc,onSnapshot,query,orderBy,limit} from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+
+// PASTE YOUR FIREBASE CONFIG HERE
+const firebaseConfig = {
+  apiKey: "PASTE",
+  authDomain: "PASTE",
+  projectId: "PASTE",
+  appId: "PASTE"
+};
+
+const app=initializeApp(firebaseConfig), db=getFirestore(app), auth=getAuth(app);
+const $=id=>document.getElementById(id), status=$("status");
+const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text)n.textContent=text;if(cls)n.className=cls;return n};
+const cards={};
+let posts=[], replies=[];
+
+async function save(col,extra,box){
+  const user=auth.currentUser, name=(user.displayName||"User").slice(0,30), text=box.value.trim();
+  if(!text){status.textContent="Write a message first.";return}
+  box.value="";
+  try{await addDoc(collection(db,col),{...extra,uid:user.uid,name,text,at:Date.now()});status.textContent=""}
+  catch(e){box.value=text;status.textContent="Could not send. Check your Firebase setup."}
+}
+function card(id){
+  if(cards[id])return cards[id];
+  const a=el("article"), body=el("div"), list=el("div"), input=el("input"), btn=el("button","Reply");
+  input.placeholder="Write a reply…";input.maxLength=500;
+  btn.onclick=()=>save("replies",{post:id},input);
+  a.append(body,list,input,btn);
+  return cards[id]={a,body,list};
+}
+const line=d=>[el("small",d.name+" · "+new Date(d.at).toLocaleString()),el("p",d.text)];
+function render(){
+  posts.forEach((s,i)=>{
+    const c=card(s.id);
+    c.body.replaceChildren(...line(s.data()));
+    c.list.replaceChildren(...replies.filter(r=>r.post===s.id).map(r=>{const n=el("div","","reply");n.append(...line(r));return n}));
+    if($("feed").children[i]!==c.a)$("feed").insertBefore(c.a,$("feed").children[i]||null);
+  });
+}
+const fail=()=>status.textContent="Could not load. Check your Firebase setup.";
+let stops=[];
+onAuthStateChanged(auth,user=>{
+  stops.forEach(f=>f());stops=[];posts=[];replies=[];
+  for(const k in cards)delete cards[k];
+  $("feed").replaceChildren();status.textContent="";
+  $("login").hidden=!!user;$("app").hidden=!user;
+  if(!user)return;
+  $("me").textContent=user.displayName||"User";
+  stops=[
+    onSnapshot(query(collection(db,"posts"),orderBy("at","desc"),limit(100)),s=>{posts=s.docs;render()},fail),
+    onSnapshot(query(collection(db,"replies"),orderBy("at","desc"),limit(500)),s=>{replies=s.docs.map(d=>d.data()).reverse();render()},fail)
+  ];
+});
+$("login").onclick=()=>signInWithPopup(auth,new GoogleAuthProvider()).catch(()=>status.textContent="Sign-in failed. Check your Firebase setup.");
+$("write").onclick=()=>{$("msg").focus();$("msg").scrollIntoView({block:"center"})};
+$("top").onclick=()=>scrollTo({top:0,behavior:"smooth"});
+document.addEventListener("keydown",e=>{
+  const typing=e.target.matches("input,textarea");
+  if(e.key==="Escape")e.target.blur();
+  else if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing&&typing){
+    e.preventDefault();
+    (e.target.id==="msg"?$("send"):e.target.nextElementSibling).click();
+  }else if(!typing&&!$("app").hidden&&!e.ctrlKey&&!e.metaKey){
+    if(e.key.toLowerCase()==="n"){e.preventDefault();$("write").click()}
+    if(e.key.toLowerCase()==="t")$("top").click();
+  }
+});
+$("logout").onclick=()=>signOut(auth);
+$("send").onclick=()=>save("posts",{},$("msg"));
+const write=()=>{$("msg").scrollIntoView({block:"center"});$("msg").focus()};
+const top_=()=>scrollTo({top:0,behavior:"smooth"});
+$("kNew").onclick=write;
+$("kSend").onclick=()=>$("send").click();
+$("kTop").onclick=top_;
+addEventListener("keydown",e=>{
+  if($("app").hidden||e.isComposing)return;
+  const t=e.target, typing=t.matches("input,textarea");
+  if(e.key==="Escape")return t.blur();
+  if(typing){
+    if(e.key==="Enter"&&t.id==="msg"&&(e.ctrlKey||e.metaKey)){e.preventDefault();$("send").click()}
+    else if(e.key==="Enter"&&t.tagName==="INPUT"){e.preventDefault();t.nextElementSibling.click()}
+    return;
+  }
+  if(e.ctrlKey||e.metaKey||e.altKey)return;
+  if(e.key==="n"||e.key==="N"){e.preventDefault();write()}
+  if(e.key==="t"||e.key==="T")top_();
+});
+</script>
+</body>
+</html>
